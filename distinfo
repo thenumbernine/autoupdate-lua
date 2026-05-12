@@ -2,6 +2,7 @@ name = "autoupdate"
 
 files = {
 	"autoupdate.lua",
+	"distinfo",
 }
 deps = {
 	"langfix",

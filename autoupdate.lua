@@ -31,6 +31,9 @@ end
 --]]
 
 return function()
+	local projectsDir = path((assert(os.getenv'LUA_PROJECT_PATH')))
+	assert(projectsDir:exists())
+
 	local distinfos = table()
 
 	-- run on the cwd's distinfo?
