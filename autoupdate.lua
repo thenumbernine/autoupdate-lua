@@ -37,7 +37,11 @@ return function()
 	local distinfos = table()
 
 	-- run on the cwd's distinfo?
-	local distinfo = loadDistInfo'distinfo'
+	local distinfopath = path'distinfo'
+	distinfopath = distinfopath:abs()	-- store abs, since projectsDir is gonna be abs anyways...
+	local distinfo = loadDistInfo(distinfopath.path)
+	distinfos:insert{path=distinfopath, env=distinfo}
+print('... '..distinfopath)
 
 	local allDeps = {}
 	local leftDeps = table(distinfo.deps)
@@ -55,6 +59,7 @@ return function()
 			if dep == 'dkjson'
 			or dep == 'socket'
 			or dep == 'ssl'
+			or dep == 'sha2'
 			then
 				found = true
 				break
@@ -64,38 +69,85 @@ return function()
 			if not found then
 				local depPath = projectsDir/dep
 				assert(depPath:exists(), "failed to find dependency base dir: "..depPath)
-				local distinfopath = depPath/'distinfo'
-				assert(distinfopath:exists(), "failed to find distinfo file: "..distinfopath)
+				local subdistinfopath = depPath/'distinfo'
+				assert(subdistinfopath:exists(), "failed to find distinfo file: "..subdistinfopath)
 				local subdistinfo
 				assert(xpcall(function()
-					subdistinfo = loadDistInfo(distinfopath.path)
+					subdistinfo = loadDistInfo(subdistinfopath.path)
 				end, function(err)
-					return 'for file: '..distinfopath..'\n'..err..'\n'..debug.traceback()
+					return 'for file: '..subdistinfopath..'\n'..err..'\n'..debug.traceback()
 				end))
 				assert(subdistinfo.files, "failed to find any files in distinfo of dep "..dep)
 
 				-- "depPath" should be relative to the projectsDir
 				-- so that the dist/platform/depPath is where the files end up
-				copyByDescTable(depPath, destDir/dep, subdistinfo.files)
-print('... '..dep..' adding '..table.concat(subdistinfo.deps or {}, ', '))
+				--copyByDescTable(depPath, destDir/dep, subdistinfo.files)
+				distinfos:insert{path=subdistinfopath, env=subdistinfo}
+print('... '..subdistinfopath..' adding '..table.concat(subdistinfo.deps or {}, ', '))
 				leftDeps:append(subdistinfo.deps)
 			end
 		end
 	end
 
+	local zipdir = projectsDir/'__tempzips'
+	zipdir:mkdir(true)
 
---[[
-	-- open cwd's 'distinfo'
-	-- scan sub-distinfos
-	-- for all, check the git url
-	for f in projectsDir:rdir(function(fn, isdir)
-		if not isdir
-		and path(fn):getname() == 'distinfo'
-		then
-print('found', fn)
-			distinfos:insert(fn)
+	local https = require 'ssl.https'
+
+	for _,info in ipairs(distinfos) do
+		print(info.path, info.env.git)
+		-- now for each one
+		-- download the latest zip file ...
+		-- ex:
+		--https://github.com/thenumbernine/zip-lua/archive/refs/heads/master.zip
+		--https://github.com/thenumbernine/zip-lua
+		-- info.env.git
+		if info.env.git then
+			local zipurl = info.env.git..'/archive/refs/head/master.zip'
+			info.zipfn = zipdir/(info.env.name..'.zip')
+			if not info.zipfn:exists() then
+				-- does ssl https have a callback on data that i can show a progress bar?
+
+				--[[ no point in showing progress if we don't have the file size
+				-- and can't get that without breaking up the request into individual conn calls and wrapping with ssl ... too much loc
+				local file = info.zipfn:open'wb'
+				local sizeSoFar = 0
+
+				local sink = function(chunk, err)
+					if chunk then
+						sizeSoFar = sizeSoFar + #chunk
+						print(string.format("Downloading: %d bytes", sizeSoFar))
+						return file:write(chunk)
+					else
+						file:close()
+						return 1
+					end
+				end
+
+				assert(https.request{
+					url = zipurl,
+					--sink = ltn12.sink.file(info.zipfn.path),
+					sink = ltn12.sink.chain(sink),
+				})
+				--]]
+				-- [[ the easy way
+				-- hmm I got an error: "closed"
+				-- does github not like too many downloads at once?
+				local data = assert(https.request(zipurl))
+				assert(info.zipfn:write(data))
+				--]]
+			end
 		end
-		return true
-	end) do end
---]]
+	end
+
+	local Zip = require 'zip'
+	for _,info in ipairs(distinfos) do
+		if info.zipfn then
+			print(info.zipfn)
+			local zip = Zip(info.zipfn.path)
+			for f in zip:dir() do
+				print('...', f)
+			end
+		end
+	end
 end

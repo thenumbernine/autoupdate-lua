@@ -5,5 +5,7 @@ files = {
 	"distinfo",
 }
 deps = {
-	"langfix",
+	"langfix",	-- needed to parse distinfo files
+	"ssl",		-- needed for downloading https:// protocol
+	"zip",		-- needed for extracting the zips
 }
