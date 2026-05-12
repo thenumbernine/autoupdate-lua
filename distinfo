@@ -1,0 +1,8 @@
+name = "autoupdate"
+
+files = {
+	"autoupdate.lua",
+}
+deps = {
+	"langfix",
+}
