@@ -1,4 +1,5 @@
 name = "autoupdate"
+git = "https://github.com/thenumbernine/autoupdate-lua"
 
 files = {
 	"autoupdate.lua",
